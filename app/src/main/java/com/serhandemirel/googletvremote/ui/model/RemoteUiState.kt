@@ -53,7 +53,11 @@ enum class RemoteKeyAction(val keyCode: Int) {
     CAPTIONS(175),
     SETTINGS(176),
     TV_INPUT(178),
-    ASSIST(219)
+    ASSIST(219),
+    BRIGHTNESS_DOWN(220),
+    BRIGHTNESS_UP(221),
+    TV_ZOOM_MODE(255),
+    TV_MEDIA_CONTEXT_MENU(257)
 }
 
 data class TvDeviceItem(

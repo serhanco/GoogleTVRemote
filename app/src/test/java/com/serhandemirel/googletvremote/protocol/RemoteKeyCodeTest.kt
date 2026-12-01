@@ -31,6 +31,10 @@ class RemoteKeyCodeTest {
         assertEquals(176, RemoteKeyCode.KEYCODE_SETTINGS.code)
         assertEquals(178, RemoteKeyCode.KEYCODE_TV_INPUT.code)
         assertEquals(219, RemoteKeyCode.KEYCODE_ASSIST.code)
+        assertEquals(220, RemoteKeyCode.KEYCODE_BRIGHTNESS_DOWN.code)
+        assertEquals(221, RemoteKeyCode.KEYCODE_BRIGHTNESS_UP.code)
+        assertEquals(255, RemoteKeyCode.KEYCODE_TV_ZOOM_MODE.code)
+        assertEquals(257, RemoteKeyCode.KEYCODE_TV_MEDIA_CONTEXT_MENU.code)
 
         // Digits 0..9 map to 7..16
         assertEquals(7, RemoteKeyCode.KEYCODE_0.code)

@@ -838,6 +838,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             RemoteKeyAction.SETTINGS -> RemoteKeyCode.KEYCODE_SETTINGS
             RemoteKeyAction.TV_INPUT -> RemoteKeyCode.KEYCODE_TV_INPUT
             RemoteKeyAction.ASSIST -> RemoteKeyCode.KEYCODE_ASSIST
+            RemoteKeyAction.BRIGHTNESS_DOWN -> RemoteKeyCode.KEYCODE_BRIGHTNESS_DOWN
+            RemoteKeyAction.BRIGHTNESS_UP -> RemoteKeyCode.KEYCODE_BRIGHTNESS_UP
+            RemoteKeyAction.TV_ZOOM_MODE -> RemoteKeyCode.KEYCODE_TV_ZOOM_MODE
+            RemoteKeyAction.TV_MEDIA_CONTEXT_MENU -> RemoteKeyCode.KEYCODE_TV_MEDIA_CONTEXT_MENU
         }
     }
 }

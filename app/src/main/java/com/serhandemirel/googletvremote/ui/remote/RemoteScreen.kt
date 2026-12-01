@@ -564,6 +564,7 @@ fun RemoteScreen(
     if (showSettingsSheet) {
         SettingsSheet(
             settings = uiState.settings,
+            isConnected = uiState.connectionStatus == ConnectionStatus.CONNECTED,
             currentAppVersion = uiState.currentAppVersion,
             updateState = uiState.updateState,
             haptics = haptics,
@@ -574,6 +575,7 @@ fun RemoteScreen(
             onToggleIrFallback = onToggleIrFallback,
             onSelectIrPreset = onSelectIrPreset,
             onTriggerIrPower = onTriggerIrPower,
+            onSendKeyShort = onKeyShort,
             onCheckForUpdate = onCheckForUpdate,
             onDownloadUpdate = onDownloadUpdate,
             onInstallUpdate = onInstallUpdate,

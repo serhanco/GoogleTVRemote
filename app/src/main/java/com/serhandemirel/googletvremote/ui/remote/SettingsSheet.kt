@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Download
@@ -35,8 +36,10 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.serhandemirel.googletvremote.ui.components.RemoteHaptics
+import com.serhandemirel.googletvremote.ui.model.RemoteKeyAction
 import com.serhandemirel.googletvremote.ui.model.RemoteSettingsState
 import com.serhandemirel.googletvremote.ui.model.UpdateUiState
 import com.serhandemirel.googletvremote.ui.theme.AppThemePalette
@@ -75,6 +79,7 @@ import com.serhandemirel.googletvremote.ui.theme.ConnectedGreen
 @Composable
 fun SettingsSheet(
     settings: RemoteSettingsState,
+    isConnected: Boolean,
     currentAppVersion: String,
     updateState: UpdateUiState,
     haptics: RemoteHaptics,
@@ -85,6 +90,7 @@ fun SettingsSheet(
     onToggleIrFallback: (Boolean) -> Unit,
     onSelectIrPreset: (String) -> Unit,
     onTriggerIrPower: () -> Unit,
+    onSendKeyShort: (RemoteKeyAction) -> Unit,
     onCheckForUpdate: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
@@ -367,6 +373,15 @@ fun SettingsSheet(
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            // Experimental TV Controls Card
+            ExperimentalControlsCard(
+                isConnected = isConnected,
+                haptics = haptics,
+                onSendKeyShort = onSendKeyShort
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
             // Developer / About Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -457,6 +472,165 @@ fun SettingsSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExperimentalControlsCard(
+    isConnected: Boolean,
+    haptics: RemoteHaptics,
+    onSendKeyShort: (RemoteKeyAction) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Science,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Deneysel",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "TV üreticisinin yazılımına göre tepki verebilir.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (!isConnected) {
+                Text(
+                    text = "TV bağlı değil",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            // Ekran Parlaklığı
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Brightness6,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Ekran Parlaklığı",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.tap()
+                            onSendKeyShort(RemoteKeyAction.BRIGHTNESS_DOWN)
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Parlaklık -")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.tap()
+                            onSendKeyShort(RemoteKeyAction.BRIGHTNESS_UP)
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Parlaklık +")
+                    }
+                }
+            }
+
+            // Görüntü / Renk Modu
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Görüntü / Renk Modu",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.tap()
+                            onSendKeyShort(RemoteKeyAction.TV_MEDIA_CONTEXT_MENU)
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Görüntü", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.tap()
+                            onSendKeyShort(RemoteKeyAction.MENU)
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Menü", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.tap()
+                            onSendKeyShort(RemoteKeyAction.TV_ZOOM_MODE)
+                        },
+                        enabled = isConnected,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Zoom", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
     }
 }
