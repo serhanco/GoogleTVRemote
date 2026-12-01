@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.serhandemirel.googletvremote.discovery.WifiStatus
+import com.serhandemirel.googletvremote.ui.components.WifiWarningBanner
 import com.serhandemirel.googletvremote.ui.components.rememberRemoteHaptics
 import com.serhandemirel.googletvremote.ui.model.ConnectionStatus
 import com.serhandemirel.googletvremote.ui.model.TvDeviceItem
@@ -67,6 +69,7 @@ fun DiscoveryScreen(
     activeTvId: String?,
     connectionStatus: ConnectionStatus,
     isDiscovering: Boolean,
+    wifiStatus: WifiStatus = WifiStatus(),
     hapticsEnabled: Boolean,
     canNavigateBack: Boolean,
     onBack: () -> Unit,
@@ -128,13 +131,25 @@ fun DiscoveryScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(innerPadding)
         ) {
+            WifiWarningBanner(
+                isWifiEnabled = wifiStatus.isWifiEnabled,
+                isWifiConnected = wifiStatus.isWifiConnected,
+                haptics = haptics,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // Saved / Paired TVs section
             if (savedTvs.isNotEmpty()) {
                 item(key = "saved_header") {
@@ -271,6 +286,7 @@ fun DiscoveryScreen(
                     )
                 }
             }
+        }
         }
     }
 

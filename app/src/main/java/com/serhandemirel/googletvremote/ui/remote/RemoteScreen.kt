@@ -84,6 +84,7 @@ import com.serhandemirel.googletvremote.ui.components.HoldableRemoteButton
 import com.serhandemirel.googletvremote.ui.components.ModeTogglePill
 import com.serhandemirel.googletvremote.ui.components.RemoteHaptics
 import com.serhandemirel.googletvremote.ui.components.TouchpadSurface
+import com.serhandemirel.googletvremote.ui.components.WifiWarningBanner
 import com.serhandemirel.googletvremote.ui.components.rememberRemoteHaptics
 import com.serhandemirel.googletvremote.ui.model.ConnectionStatus
 import com.serhandemirel.googletvremote.ui.model.QuickLaunchApp
@@ -199,6 +200,13 @@ fun RemoteScreen(
             onOpenDevicePicker = onOpenDevicePicker,
             onReconnect = onReconnect,
             onOpenSettings = { showSettingsSheet = true }
+        )
+
+        // 1a. Wi-Fi Warning Banner
+        WifiWarningBanner(
+            isWifiEnabled = uiState.wifiStatus.isWifiEnabled,
+            isWifiConnected = uiState.wifiStatus.isWifiConnected,
+            haptics = haptics
         )
 
         // 1b. Dismissible In-App Update Banner

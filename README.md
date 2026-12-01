@@ -5,11 +5,14 @@ A native Android remote control app for **Google TV** and **Android TV** built w
 ## Download APK
 
 - **Latest Release:** [GitHub Releases](https://github.com/serhanco/GoogleTVRemote/releases/latest)
-- **Direct APK Download (v1.2.0):** [GoogleTVRemote-v1.2.0.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.2.0.apk)
+- **Direct APK Download (v1.2.1):** [GoogleTVRemote-v1.2.1.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.2.1.apk)
 
 Download the APK directly on your Android phone (Android 8.0+) and install it, or install via ADB (see [Build & Install](#build--install)).
 
 ## Features
+
+- **Real-Time Wi-Fi Status Warning & Auto-Reconnect (v1.2.1)**:
+  - Instant warning banner when Wi-Fi is turned off or disconnected, with a one-tap **Wi-Fi Aç / Wi-Fi Ayarları** panel shortcut and automatic TV reconnect / discovery restart as soon as Wi-Fi returns.
 
 - **In-App GitHub Releases Auto-Updater (v1.2.0)**:
   - Silently checks GitHub Releases on launch and shows an in-app update banner (plus manual check in Settings) with live download progress and one-tap `FileProvider` APK install.

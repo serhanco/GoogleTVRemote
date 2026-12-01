@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.serhandemirel.googletvremote.data.SavedTv
 import com.serhandemirel.googletvremote.data.TvRepository
 import com.serhandemirel.googletvremote.discovery.TvDiscoveryManager
+import com.serhandemirel.googletvremote.discovery.WifiStateMonitor
 import com.serhandemirel.googletvremote.protocol.CertificateManager
 import com.serhandemirel.googletvremote.protocol.IrBlasterHelper
 import com.serhandemirel.googletvremote.protocol.IrTvPreset
@@ -53,11 +54,13 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val irBlaster = IrBlasterHelper(application)
     private val sleepTimerManager = SleepTimerManager()
     private val appUpdateManager = AppUpdateManager(application)
+    private val wifiStateMonitor = WifiStateMonitor(application)
 
     private val _uiState = MutableStateFlow(
         RemoteUiState(
             settings = RemoteSettingsState(hasIrBlaster = irBlaster.hasIrEmitter),
-            currentAppVersion = appUpdateManager.getCurrentVersionName()
+            currentAppVersion = appUpdateManager.getCurrentVersionName(),
+            wifiStatus = wifiStateMonitor.status.value
         )
     )
     val uiState: StateFlow<RemoteUiState> = _uiState.asStateFlow()
@@ -71,6 +74,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var downloadedApkFile: File? = null
 
     init {
+        wifiStateMonitor.start()
         observePreferences()
         observeSavedTvs()
         observeDiscovery()
@@ -78,6 +82,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         observeRemoteState()
         observeSleepTimer()
         observeUpdateState()
+        observeWifiStatus()
         autoConnectLastTv()
         viewModelScope.launch {
             appUpdateManager.checkForUpdate(silent = true)
@@ -113,6 +118,34 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     )
                 }
+            }
+        }
+    }
+
+    private fun observeWifiStatus() {
+        viewModelScope.launch {
+            var wasReady: Boolean? = null
+            wifiStateMonitor.status.collect { wifi ->
+                _uiState.update { it.copy(wifiStatus = wifi) }
+                if (wasReady == false && wifi.isReady) {
+                    val current = _uiState.value
+                    if (current.showDiscoveryScreen) {
+                        refreshDiscovery()
+                    } else {
+                        val active = current.activeTv
+                        if (active != null &&
+                            current.connectionStatus != ConnectionStatus.CONNECTED &&
+                            current.connectionStatus != ConnectionStatus.CONNECTING
+                        ) {
+                            if (remoteClient.state.value.host != null) {
+                                remoteClient.reconnectNow()
+                            } else {
+                                remoteClient.connect(active.host, active.remotePort, active.name)
+                            }
+                        }
+                    }
+                }
+                wasReady = wifi.isReady
             }
         }
     }
@@ -402,6 +435,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun onAppForeground() {
         backgroundDisconnectJob?.cancel()
         backgroundDisconnectJob = null
+        wifiStateMonitor.refresh()
 
         val state = _uiState.value
         if (state.showDiscoveryScreen) {
@@ -724,6 +758,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         backgroundDisconnectJob?.cancel()
+        wifiStateMonitor.stop()
         sleepTimerManager.close()
         discoveryManager.stopDiscovery()
         pairingClient.close()

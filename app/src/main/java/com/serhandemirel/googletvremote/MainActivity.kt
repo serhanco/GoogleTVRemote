@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
                             activeTvId = uiState.activeTv?.id,
                             connectionStatus = uiState.connectionStatus,
                             isDiscovering = uiState.isDiscovering,
+                            wifiStatus = uiState.wifiStatus,
                             hapticsEnabled = uiState.settings.hapticsEnabled,
                             canNavigateBack = uiState.activeTv != null,
                             onBack = viewModel::closeDevicePicker,

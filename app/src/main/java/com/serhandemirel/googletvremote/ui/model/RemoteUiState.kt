@@ -1,5 +1,6 @@
 package com.serhandemirel.googletvremote.ui.model
 
+import com.serhandemirel.googletvremote.discovery.WifiStatus
 import com.serhandemirel.googletvremote.ui.theme.AppThemePalette
 
 enum class ConnectionStatus {
@@ -229,5 +230,6 @@ data class RemoteUiState(
     val currentAppVersion: String = "1.2.0",
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val updateBannerDismissed: Boolean = false,
+    val wifiStatus: WifiStatus = WifiStatus(),
     val showDiscoveryScreen: Boolean = true
 )
