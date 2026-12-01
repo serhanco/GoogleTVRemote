@@ -5,7 +5,7 @@ A native Android remote control app for **Google TV** and **Android TV** built w
 ## Download APK
 
 - **Latest Release:** [GitHub Releases](https://github.com/serhanco/GoogleTVRemote/releases/latest)
-- **Direct APK Download (v1.2.1):** [GoogleTVRemote-v1.2.1.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.2.1.apk)
+- **Direct APK Download (v1.2.2):** [GoogleTVRemote-v1.2.2.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.2.2.apk)
 
 Download the APK directly on your Android phone (Android 8.0+) and install it, or install via ADB (see [Build & Install](#build--install)).
 

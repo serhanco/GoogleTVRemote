@@ -133,11 +133,10 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                         refreshDiscovery()
                     } else {
                         val active = current.activeTv
-                        if (active != null &&
-                            current.connectionStatus != ConnectionStatus.CONNECTED &&
-                            current.connectionStatus != ConnectionStatus.CONNECTING
-                        ) {
-                            if (remoteClient.state.value.host != null) {
+                        if (active != null && !isAlreadyConnectedOrConnectingTo(active)) {
+                            if (remoteClient.state.value.host == active.host &&
+                                remoteClient.state.value.port == active.remotePort
+                            ) {
                                 remoteClient.reconnectNow()
                             } else {
                                 remoteClient.connect(active.host, active.remotePort, active.name)
@@ -354,22 +353,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             remoteClient.state.collect { remote ->
                 val mappedStatus = mapConnectionStatus(remote.status)
-                val statusMsg = when (remote.status) {
-                    ProtoConnectionStatus.RECONNECTING ->
-                        if (remote.reconnectAttempt > 0) {
-                            "Reconnecting (attempt ${remote.reconnectAttempt})…"
-                        } else {
-                            "Reconnecting…"
-                        }
-
-                    ProtoConnectionStatus.ERROR -> remote.errorMessage
-                    else -> remote.errorMessage
-                }
 
                 _uiState.update { current ->
                     current.copy(
                         connectionStatus = mappedStatus,
-                        statusMessage = statusMsg,
+                        statusMessage = remote.errorMessage,
                         isTvPoweredOn = remote.isPoweredOn,
                         currentAppPackage = remote.currentAppLabel?.takeIf { it.isNotBlank() }
                             ?: remote.currentApp,
@@ -443,8 +431,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             val active = state.activeTv
             if (active != null &&
-                state.connectionStatus != ConnectionStatus.CONNECTED &&
-                state.connectionStatus != ConnectionStatus.CONNECTING
+                state.wifiStatus.isReady &&
+                !isAlreadyConnectedOrConnectingTo(active)
             ) {
                 remoteClient.connect(active.host, active.remotePort, active.name)
             }
@@ -505,7 +493,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository.markLastConnected(tv.id)
         }
-        remoteClient.connect(tv.host, tv.remotePort, tv.name)
+        if (!isAlreadyConnectedOrConnectingTo(tv)) {
+            remoteClient.connect(tv.host, tv.remotePort, tv.name)
+        }
     }
 
     fun selectDiscoveredTv(tv: TvDeviceItem) {
@@ -583,10 +573,21 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     fun reconnectNow() {
         val active = _uiState.value.activeTv
         if (active != null) {
-            remoteClient.connect(active.host, active.remotePort, active.name)
+            if (!isAlreadyConnectedOrConnectingTo(active)) {
+                remoteClient.connect(active.host, active.remotePort, active.name)
+            }
         } else {
             openDevicePicker()
         }
+    }
+
+    private fun isAlreadyConnectedOrConnectingTo(tv: TvDeviceItem): Boolean {
+        val proto = remoteClient.state.value
+        val sameEndpoint = proto.host == tv.host && proto.port == tv.remotePort
+        return sameEndpoint && (
+            proto.status == ProtoConnectionStatus.CONNECTED ||
+                proto.status == ProtoConnectionStatus.CONNECTING
+            )
     }
 
     fun sendKeyShort(action: RemoteKeyAction) {

@@ -1186,24 +1186,27 @@ private fun UtilityBarButton(
     }
 }
 
-private fun buildTopSubtitle(uiState: RemoteUiState): String? {
+private fun buildTopSubtitle(uiState: RemoteUiState): String {
+    if (!uiState.wifiStatus.isReady) {
+        return "Wi-Fi yok"
+    }
     return when (uiState.connectionStatus) {
         ConnectionStatus.CONNECTED -> {
             val pkg = uiState.currentAppPackage
             if (!pkg.isNullOrBlank()) {
                 formatAppPackageName(pkg)
             } else if (!uiState.isTvPoweredOn) {
-                "Standby"
+                "Beklemede"
             } else {
-                "Connected"
+                "Bağlı"
             }
         }
 
-        ConnectionStatus.CONNECTING -> "Connecting…"
-        ConnectionStatus.RECONNECTING -> uiState.statusMessage ?: "Reconnecting…"
-        ConnectionStatus.NEEDS_PAIRING -> "Pairing required"
-        ConnectionStatus.ERROR -> uiState.statusMessage ?: "Connection failed • Tap to retry"
-        ConnectionStatus.DISCONNECTED -> uiState.statusMessage ?: "Disconnected • Tap to reconnect"
+        ConnectionStatus.CONNECTING -> "Bağlanıyor..."
+        ConnectionStatus.RECONNECTING -> "Yeniden bağlanıyor..."
+        ConnectionStatus.NEEDS_PAIRING -> "Eşleştirme gerekli"
+        ConnectionStatus.ERROR -> "Bağlı değil"
+        ConnectionStatus.DISCONNECTED -> "Bağlı değil"
     }
 }
 
