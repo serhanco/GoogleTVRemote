@@ -1,6 +1,7 @@
 package com.serhandemirel.googletvremote.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.serhandemirel.googletvremote.data.SavedTv
@@ -25,7 +26,13 @@ import com.serhandemirel.googletvremote.ui.model.RemoteSettingsState
 import com.serhandemirel.googletvremote.ui.model.RemoteUiState
 import com.serhandemirel.googletvremote.ui.model.SleepTimerUiState
 import com.serhandemirel.googletvremote.ui.model.TvDeviceItem
+import com.serhandemirel.googletvremote.ui.model.UpdateUiState
 import com.serhandemirel.googletvremote.ui.model.VolumeUiState
+import com.serhandemirel.googletvremote.ui.theme.AppThemePalette
+import com.serhandemirel.googletvremote.update.AppUpdateManager
+import com.serhandemirel.googletvremote.update.ReleaseInfo
+import com.serhandemirel.googletvremote.update.UpdateState
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,10 +52,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val remoteClient = RemoteClient(certificateManager)
     private val irBlaster = IrBlasterHelper(application)
     private val sleepTimerManager = SleepTimerManager()
+    private val appUpdateManager = AppUpdateManager(application)
 
     private val _uiState = MutableStateFlow(
         RemoteUiState(
-            settings = RemoteSettingsState(hasIrBlaster = irBlaster.hasIrEmitter)
+            settings = RemoteSettingsState(hasIrBlaster = irBlaster.hasIrEmitter),
+            currentAppVersion = appUpdateManager.getCurrentVersionName()
         )
     )
     val uiState: StateFlow<RemoteUiState> = _uiState.asStateFlow()
@@ -58,6 +67,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var hasInitializedModeFromPrefs = false
     private var autoPairingTriggeredForHost: String? = null
     private var savedIrPresetName: String? = null
+    private var latestRelease: ReleaseInfo? = null
+    private var downloadedApkFile: File? = null
 
     init {
         observePreferences()
@@ -66,13 +77,18 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         observePairingState()
         observeRemoteState()
         observeSleepTimer()
+        observeUpdateState()
         autoConnectLastTv()
+        viewModelScope.launch {
+            appUpdateManager.checkForUpdate(silent = true)
+        }
     }
 
     private fun observePreferences() {
         viewModelScope.launch {
             repository.userPreferences.collect { prefs ->
                 savedIrPresetName = prefs.selectedIrPresetName
+                val palette = AppThemePalette.fromId(prefs.themePaletteName)
                 _uiState.update { current ->
                     val nextMode = if (!hasInitializedModeFromPrefs) {
                         hasInitializedModeFromPrefs = true
@@ -85,7 +101,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                         hardwareVolumeEnabled = prefs.hardwareVolumeEnabled,
                         preferTouchpad = prefs.preferTouchpad,
                         irFallbackEnabled = prefs.irFallbackEnabled,
-                        hasIrBlaster = irBlaster.hasIrEmitter
+                        hasIrBlaster = irBlaster.hasIrEmitter,
+                        themePalette = palette
                     )
                     current.copy(
                         mode = nextMode,
@@ -96,6 +113,42 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     )
                 }
+            }
+        }
+    }
+
+    private fun observeUpdateState() {
+        viewModelScope.launch {
+            appUpdateManager.state.collect { state ->
+                val uiUpdate = when (state) {
+                    UpdateState.Idle -> UpdateUiState.Idle
+                    UpdateState.Checking -> UpdateUiState.Checking
+                    is UpdateState.UpToDate -> UpdateUiState.UpToDate(state.currentVersion)
+                    is UpdateState.UpdateAvailable -> {
+                        latestRelease = state.release
+                        UpdateUiState.Available(
+                            versionName = state.release.versionName,
+                            releaseNotes = state.release.releaseNotes
+                        )
+                    }
+
+                    is UpdateState.Downloading -> {
+                        latestRelease = state.release
+                        UpdateUiState.Downloading(
+                            versionName = state.release.versionName,
+                            progress = state.progress
+                        )
+                    }
+
+                    is UpdateState.ReadyToInstall -> {
+                        latestRelease = state.release
+                        downloadedApkFile = state.apkFile
+                        UpdateUiState.ReadyToInstall(versionName = state.release.versionName)
+                    }
+
+                    is UpdateState.Error -> UpdateUiState.Error(state.message)
+                }
+                _uiState.update { it.copy(updateState = uiUpdate) }
             }
         }
     }
@@ -623,6 +676,49 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         viewModelScope.launch { repository.setSelectedIrPreset(presetName) }
+    }
+
+    fun setThemePalette(palette: AppThemePalette) {
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(themePalette = palette)
+            )
+        }
+        viewModelScope.launch { repository.setThemePalette(palette.id) }
+    }
+
+    // --- In-App Updates ---
+
+    fun checkForUpdate() {
+        _uiState.update { it.copy(updateBannerDismissed = false) }
+        viewModelScope.launch {
+            appUpdateManager.checkForUpdate(silent = false)
+        }
+    }
+
+    fun downloadUpdate() {
+        val release = latestRelease ?: return
+        _uiState.update { it.copy(updateBannerDismissed = false) }
+        viewModelScope.launch {
+            appUpdateManager.downloadUpdate(release)
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        _uiState.update { it.copy(updateBannerDismissed = true) }
+    }
+
+    /**
+     * Returns `(hasInstallPermission, intentToLaunch)`.
+     * If `hasInstallPermission` is false, `intentToLaunch` opens Unknown Sources settings.
+     * If true, `intentToLaunch` opens the APK installer (or null if no APK is downloaded).
+     */
+    fun prepareInstallIntent(): Pair<Boolean, Intent?> {
+        if (!appUpdateManager.canInstallPackages()) {
+            return false to appUpdateManager.createUnknownSourcesSettingsIntent()
+        }
+        val apkFile = downloadedApkFile ?: return true to null
+        return true to appUpdateManager.createInstallIntent(apkFile)
     }
 
     override fun onCleared() {

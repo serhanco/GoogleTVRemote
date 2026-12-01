@@ -31,8 +31,13 @@ data class UserPreferences(
     val hardwareVolumeEnabled: Boolean = true,
     val preferTouchpad: Boolean = false,
     val irFallbackEnabled: Boolean = false,
-    val selectedIrPresetName: String? = null
-)
+    val selectedIrPresetName: String? = null,
+    val themePaletteName: String = DEFAULT_THEME_PALETTE
+) {
+    companion object {
+        const val DEFAULT_THEME_PALETTE = "OCEAN_BLUE"
+    }
+}
 
 /**
  * Persists paired/saved TVs, last-connected TV, and user preferences via DataStore Preferences.
@@ -63,7 +68,8 @@ class TvRepository(context: Context) {
             hardwareVolumeEnabled = prefs[KEY_HARDWARE_VOLUME_ENABLED] ?: true,
             preferTouchpad = prefs[KEY_PREFER_TOUCHPAD] ?: false,
             irFallbackEnabled = prefs[KEY_IR_FALLBACK_ENABLED] ?: false,
-            selectedIrPresetName = prefs[KEY_SELECTED_IR_PRESET_NAME]
+            selectedIrPresetName = prefs[KEY_SELECTED_IR_PRESET_NAME],
+            themePaletteName = prefs[KEY_THEME_PALETTE_NAME] ?: UserPreferences.DEFAULT_THEME_PALETTE
         )
     }
 
@@ -155,6 +161,12 @@ class TvRepository(context: Context) {
         }
     }
 
+    suspend fun setThemePalette(paletteName: String) {
+        val trimmed = paletteName.trim()
+        if (trimmed.isEmpty()) return
+        dataStore.edit { it[KEY_THEME_PALETTE_NAME] = trimmed }
+    }
+
     private fun encodeSavedTvs(tvs: List<SavedTv>): String {
         val arr = JSONArray()
         for (tv in tvs) {
@@ -210,5 +222,6 @@ class TvRepository(context: Context) {
         private val KEY_PREFER_TOUCHPAD = booleanPreferencesKey("prefer_touchpad")
         private val KEY_IR_FALLBACK_ENABLED = booleanPreferencesKey("ir_fallback_enabled")
         private val KEY_SELECTED_IR_PRESET_NAME = stringPreferencesKey("selected_ir_preset_name")
+        private val KEY_THEME_PALETTE_NAME = stringPreferencesKey("theme_palette_name")
     }
 }

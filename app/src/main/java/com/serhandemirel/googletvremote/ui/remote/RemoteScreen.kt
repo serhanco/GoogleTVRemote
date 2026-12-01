@@ -36,12 +36,15 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Input
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -53,6 +56,8 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,7 +91,9 @@ import com.serhandemirel.googletvremote.ui.model.RemoteControlMode
 import com.serhandemirel.googletvremote.ui.model.RemoteKeyAction
 import com.serhandemirel.googletvremote.ui.model.RemoteUiState
 import com.serhandemirel.googletvremote.ui.model.SleepTimerUiState
+import com.serhandemirel.googletvremote.ui.model.UpdateUiState
 import com.serhandemirel.googletvremote.ui.model.VolumeUiState
+import com.serhandemirel.googletvremote.ui.theme.AppThemePalette
 import com.serhandemirel.googletvremote.ui.theme.ConnectedGreen
 import com.serhandemirel.googletvremote.ui.theme.ConnectingAmber
 import com.serhandemirel.googletvremote.ui.theme.PowerRed
@@ -112,9 +119,14 @@ fun RemoteScreen(
     onToggleHaptics: (Boolean) -> Unit,
     onToggleHardwareVolume: (Boolean) -> Unit,
     onTogglePreferTouchpad: (Boolean) -> Unit,
+    onSelectThemePalette: (AppThemePalette) -> Unit,
     onToggleIrFallback: (Boolean) -> Unit,
     onSelectIrPreset: (String) -> Unit,
     onTriggerIrPower: () -> Unit,
+    onCheckForUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onDismissUpdateBanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -188,6 +200,26 @@ fun RemoteScreen(
             onReconnect = onReconnect,
             onOpenSettings = { showSettingsSheet = true }
         )
+
+        // 1b. Dismissible In-App Update Banner
+        val showUpdateBanner = !uiState.updateBannerDismissed && (
+            uiState.updateState is UpdateUiState.Available ||
+                uiState.updateState is UpdateUiState.Downloading ||
+                uiState.updateState is UpdateUiState.ReadyToInstall
+            )
+        AnimatedVisibility(
+            visible = showUpdateBanner,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            UpdateAvailableBanner(
+                updateState = uiState.updateState,
+                haptics = haptics,
+                onDownload = onDownloadUpdate,
+                onInstall = onInstallUpdate,
+                onDismiss = onDismissUpdateBanner
+            )
+        }
 
         // 2. Mode Toggle Pill (D-Pad vs Touchpad) + Live Volume Bar
         Row(
@@ -524,16 +556,172 @@ fun RemoteScreen(
     if (showSettingsSheet) {
         SettingsSheet(
             settings = uiState.settings,
+            currentAppVersion = uiState.currentAppVersion,
+            updateState = uiState.updateState,
             haptics = haptics,
             onToggleHaptics = onToggleHaptics,
             onToggleHardwareVolume = onToggleHardwareVolume,
             onTogglePreferTouchpad = onTogglePreferTouchpad,
+            onSelectThemePalette = onSelectThemePalette,
             onToggleIrFallback = onToggleIrFallback,
             onSelectIrPreset = onSelectIrPreset,
             onTriggerIrPower = onTriggerIrPower,
+            onCheckForUpdate = onCheckForUpdate,
+            onDownloadUpdate = onDownloadUpdate,
+            onInstallUpdate = onInstallUpdate,
             onOpenDevicePicker = onOpenDevicePicker,
             onDismiss = { showSettingsSheet = false }
         )
+    }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+    updateState: UpdateUiState,
+    haptics: RemoteHaptics,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+
+                when (updateState) {
+                    is UpdateUiState.Available -> {
+                        Text(
+                            text = "Yeni sürüm v${updateState.versionName} mevcut",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.confirm()
+                                onDownload()
+                            },
+                            modifier = Modifier.height(32.dp),
+                            shape = CircleShape
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Güncelle",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onDismiss()
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Kapat",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    is UpdateUiState.Downloading -> {
+                        val percent = (updateState.progress * 100).toInt().coerceIn(0, 100)
+                        Text(
+                            text = "v${updateState.versionName} indiriliyor… %$percent",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                    }
+
+                    is UpdateUiState.ReadyToInstall -> {
+                        Text(
+                            text = "v${updateState.versionName} hazır",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = ConnectedGreen,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                haptics.confirm()
+                                onInstall()
+                            },
+                            modifier = Modifier.height(32.dp),
+                            shape = CircleShape
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.InstallMobile,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Yükle",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.tap()
+                                onDismiss()
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Kapat",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    else -> Unit
+                }
+            }
+
+            if (updateState is UpdateUiState.Downloading) {
+                LinearProgressIndicator(
+                    progress = { updateState.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                )
+            }
+        }
     }
 }
 

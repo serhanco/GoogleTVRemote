@@ -1,5 +1,7 @@
 package com.serhandemirel.googletvremote.ui.model
 
+import com.serhandemirel.googletvremote.ui.theme.AppThemePalette
+
 enum class ConnectionStatus {
     DISCONNECTED,
     CONNECTING,
@@ -97,6 +99,16 @@ data class IrPresetUiItem(
     val displayName: String
 )
 
+sealed interface UpdateUiState {
+    data object Idle : UpdateUiState
+    data object Checking : UpdateUiState
+    data class UpToDate(val currentVersion: String) : UpdateUiState
+    data class Available(val versionName: String, val releaseNotes: String) : UpdateUiState
+    data class Downloading(val versionName: String, val progress: Float) : UpdateUiState
+    data class ReadyToInstall(val versionName: String) : UpdateUiState
+    data class Error(val message: String) : UpdateUiState
+}
+
 data class RemoteSettingsState(
     val hapticsEnabled: Boolean = true,
     val hardwareVolumeEnabled: Boolean = true,
@@ -105,7 +117,8 @@ data class RemoteSettingsState(
     val hasIrBlaster: Boolean = false,
     val isIrCompatibleTv: Boolean = false,
     val matchingIrPresets: List<IrPresetUiItem> = emptyList(),
-    val selectedIrPresetName: String? = null
+    val selectedIrPresetName: String? = null,
+    val themePalette: AppThemePalette = AppThemePalette.OCEAN_BLUE
 )
 
 data class QuickLaunchApp(
@@ -213,5 +226,8 @@ data class RemoteUiState(
     val pairingState: PairingUiState = PairingUiState.Idle,
     val settings: RemoteSettingsState = RemoteSettingsState(),
     val sleepTimer: SleepTimerUiState = SleepTimerUiState(),
+    val currentAppVersion: String = "1.2.0",
+    val updateState: UpdateUiState = UpdateUiState.Idle,
+    val updateBannerDismissed: Boolean = false,
     val showDiscoveryScreen: Boolean = true
 )

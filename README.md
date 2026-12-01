@@ -5,11 +5,16 @@ A native Android remote control app for **Google TV** and **Android TV** built w
 ## Download APK
 
 - **Latest Release:** [GitHub Releases](https://github.com/serhanco/GoogleTVRemote/releases/latest)
-- **Direct APK Download (v1.1.0):** [GoogleTVRemote-v1.1.0.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.1.0.apk)
+- **Direct APK Download (v1.2.0):** [GoogleTVRemote-v1.2.0.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.2.0.apk)
 
 Download the APK directly on your Android phone (Android 8.0+) and install it, or install via ADB (see [Build & Install](#build--install)).
 
 ## Features
+
+- **In-App GitHub Releases Auto-Updater (v1.2.0)**:
+  - Silently checks GitHub Releases on launch and shows an in-app update banner (plus manual check in Settings) with live download progress and one-tap `FileProvider` APK install.
+- **6 Curated OLED Color Palettes (v1.2.0)**:
+  - Switch accent palettes dynamically in Settings (**Okyanus**, **Zümrüt**, **Gün Batımı**, **Ametist**, **Yakut**, **Gümüş**) on a pure-black OLED Material 3 base.
 
 - **Auto-Discovery & Manual IP**: Finds nearby TVs on your Wi-Fi network via mDNS (`_androidtvremote2._tcp.`) using `NsdManager` (API 34+ `ServiceInfoCallback` + legacy fallback with `MulticastLock`), plus manual IP/port connection.
 - **Native Protocol v2 Pairing & Control**:
@@ -33,7 +38,7 @@ Download the APK directly on your Android phone (Android 8.0+) and install it, o
   - Crisp haptic feedback.
   - **Compatible-TV IR Blaster Profile Selector (v1.1.0)**: Automatically shown on IR-equipped phones (e.g., Poco X6 Pro) when paired with compatible TVs (Dijitsu/Vestel/Regal/Toshiba/Telefunken/Hi-Level/Sunny, LG, TCL/Hisense), with selectable & persisted IR profiles and an instant test pulse button.
   - Android Quick Settings tile for one-tap launch.
-  - Developer & contact links in Settings.
+  - Developer & contact links in Settings (`serhandemirel.com`, `info@serhandemirel.com`, Instagram, GitHub, LinkedIn).
 
 ## Architecture
 

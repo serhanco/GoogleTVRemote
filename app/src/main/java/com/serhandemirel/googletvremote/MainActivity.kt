@@ -2,6 +2,7 @@ package com.serhandemirel.googletvremote
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -33,9 +34,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         setContent {
-            GoogleTvRemoteTheme {
-                val uiState by viewModel.uiState.collectAsState()
+            val uiState by viewModel.uiState.collectAsState()
 
+            GoogleTvRemoteTheme(palette = uiState.settings.themePalette) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = OledBlack
@@ -76,9 +77,14 @@ class MainActivity : ComponentActivity() {
                             onToggleHaptics = viewModel::setHapticsEnabled,
                             onToggleHardwareVolume = viewModel::setHardwareVolumeEnabled,
                             onTogglePreferTouchpad = viewModel::setPreferTouchpad,
+                            onSelectThemePalette = viewModel::setThemePalette,
                             onToggleIrFallback = viewModel::setIrFallbackEnabled,
                             onSelectIrPreset = viewModel::setSelectedIrPreset,
-                            onTriggerIrPower = viewModel::triggerIrPower
+                            onTriggerIrPower = viewModel::triggerIrPower,
+                            onCheckForUpdate = viewModel::checkForUpdate,
+                            onDownloadUpdate = viewModel::downloadUpdate,
+                            onInstallUpdate = ::launchUpdateInstall,
+                            onDismissUpdateBanner = viewModel::dismissUpdateBanner
                         )
                     }
 
@@ -134,6 +140,22 @@ class MainActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun launchUpdateInstall() {
+        val (hasPermission, intent) = viewModel.prepareInstallIntent()
+        if (!hasPermission) {
+            Toast.makeText(
+                this,
+                "Bilinmeyen kaynaklardan yükleme iznini açıp tekrar dokunun",
+                Toast.LENGTH_LONG
+            ).show()
+            if (intent != null) {
+                runCatching { startActivity(intent) }
+            }
+        } else if (intent != null) {
+            runCatching { startActivity(intent) }
+        }
     }
 
     private fun releaseHardwareVolumeLongPress() {
