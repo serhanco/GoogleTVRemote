@@ -1,0 +1,591 @@
+package com.serhandemirel.googletvremote.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.serhandemirel.googletvremote.data.SavedTv
+import com.serhandemirel.googletvremote.data.TvRepository
+import com.serhandemirel.googletvremote.discovery.TvDiscoveryManager
+import com.serhandemirel.googletvremote.protocol.CertificateManager
+import com.serhandemirel.googletvremote.protocol.IrBlasterHelper
+import com.serhandemirel.googletvremote.protocol.PairingClient
+import com.serhandemirel.googletvremote.protocol.PairingState
+import com.serhandemirel.googletvremote.protocol.RemoteClient
+import com.serhandemirel.googletvremote.protocol.RemoteDirection
+import com.serhandemirel.googletvremote.protocol.RemoteKeyCode
+import com.serhandemirel.googletvremote.ui.model.ConnectionStatus
+import com.serhandemirel.googletvremote.ui.model.PairingUiState
+import com.serhandemirel.googletvremote.ui.model.QuickLaunchApp
+import com.serhandemirel.googletvremote.ui.model.RemoteControlMode
+import com.serhandemirel.googletvremote.ui.model.RemoteKeyAction
+import com.serhandemirel.googletvremote.ui.model.RemoteSettingsState
+import com.serhandemirel.googletvremote.ui.model.RemoteUiState
+import com.serhandemirel.googletvremote.ui.model.TvDeviceItem
+import com.serhandemirel.googletvremote.ui.model.VolumeUiState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import com.serhandemirel.googletvremote.protocol.ConnectionStatus as ProtoConnectionStatus
+
+class RemoteViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository = TvRepository(application)
+    private val certificateManager = CertificateManager(application)
+    private val discoveryManager = TvDiscoveryManager(application)
+    private val pairingClient = PairingClient(certificateManager)
+    private val remoteClient = RemoteClient(certificateManager)
+    private val irBlaster = IrBlasterHelper(application)
+
+    private val _uiState = MutableStateFlow(
+        RemoteUiState(
+            settings = RemoteSettingsState(hasIrBlaster = irBlaster.hasIrEmitter)
+        )
+    )
+    val uiState: StateFlow<RemoteUiState> = _uiState.asStateFlow()
+
+    private var pendingPairingTarget: TvDeviceItem? = null
+    private var backgroundDisconnectJob: Job? = null
+    private var hasInitializedModeFromPrefs = false
+    private var autoPairingTriggeredForHost: String? = null
+
+    init {
+        observePreferences()
+        observeSavedTvs()
+        observeDiscovery()
+        observePairingState()
+        observeRemoteState()
+        autoConnectLastTv()
+    }
+
+    private fun observePreferences() {
+        viewModelScope.launch {
+            repository.userPreferences.collect { prefs ->
+                _uiState.update { current ->
+                    val nextMode = if (!hasInitializedModeFromPrefs) {
+                        hasInitializedModeFromPrefs = true
+                        if (prefs.preferTouchpad) RemoteControlMode.TOUCHPAD else RemoteControlMode.DPAD
+                    } else {
+                        current.mode
+                    }
+                    current.copy(
+                        mode = nextMode,
+                        settings = RemoteSettingsState(
+                            hapticsEnabled = prefs.hapticsEnabled,
+                            hardwareVolumeEnabled = prefs.hardwareVolumeEnabled,
+                            preferTouchpad = prefs.preferTouchpad,
+                            irFallbackEnabled = prefs.irFallbackEnabled,
+                            hasIrBlaster = irBlaster.hasIrEmitter
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeSavedTvs() {
+        viewModelScope.launch {
+            repository.savedTvs.collect { saved ->
+                val items = saved.map { tv ->
+                    TvDeviceItem(
+                        id = tv.id,
+                        name = tv.name,
+                        host = tv.host,
+                        remotePort = tv.remotePort,
+                        pairingPort = tv.pairingPort,
+                        isSaved = true,
+                        lastConnectedMs = tv.lastConnectedAt
+                    )
+                }
+                _uiState.update { it.copy(savedTvs = items) }
+            }
+        }
+    }
+
+    private fun observeDiscovery() {
+        viewModelScope.launch {
+            discoveryManager.discoveredTvs.collect { discovered ->
+                val items = discovered.map { tv ->
+                    TvDeviceItem(
+                        id = "${tv.host}:${tv.port}",
+                        name = tv.name,
+                        host = tv.host,
+                        remotePort = tv.port,
+                        pairingPort = tv.pairingPort,
+                        isDiscovered = true
+                    )
+                }
+                _uiState.update { it.copy(discoveredTvs = items) }
+            }
+        }
+        viewModelScope.launch {
+            discoveryManager.isDiscovering.collect { scanning ->
+                _uiState.update { it.copy(isDiscovering = scanning) }
+            }
+        }
+    }
+
+    private fun observePairingState() {
+        viewModelScope.launch {
+            pairingClient.state.collect { state ->
+                val targetName = pendingPairingTarget?.name ?: "Google TV"
+                when (state) {
+                    is PairingState.Idle -> {
+                        _uiState.update { it.copy(pairingState = PairingUiState.Idle) }
+                    }
+
+                    is PairingState.Connecting -> {
+                        _uiState.update {
+                            it.copy(pairingState = PairingUiState.Connecting(tvName = targetName))
+                        }
+                    }
+
+                    is PairingState.WaitingForPin -> {
+                        _uiState.update {
+                            it.copy(
+                                pairingState = PairingUiState.WaitingForPin(
+                                    tvName = state.tvName.ifBlank { targetName }
+                                )
+                            )
+                        }
+                    }
+
+                    is PairingState.Verifying -> {
+                        _uiState.update {
+                            it.copy(pairingState = PairingUiState.Verifying(tvName = targetName))
+                        }
+                    }
+
+                    is PairingState.Paired -> {
+                        val target = pendingPairingTarget
+                        val resolvedName = target?.name?.ifBlank { state.tvName } ?: state.tvName
+                        val remotePort = target?.remotePort ?: 6466
+                        val pairingPort = target?.pairingPort ?: 6467
+                        val tvId = target?.id ?: "${state.host}:$remotePort"
+
+                        val savedTv = SavedTv(
+                            id = tvId,
+                            name = resolvedName,
+                            host = state.host,
+                            remotePort = remotePort,
+                            pairingPort = pairingPort,
+                            lastConnectedAt = System.currentTimeMillis()
+                        )
+                        repository.saveTv(savedTv, setAsLastConnected = true)
+                        pairingClient.cancel()
+                        discoveryManager.stopDiscovery()
+                        pendingPairingTarget = null
+                        autoPairingTriggeredForHost = null
+
+                        val deviceItem = TvDeviceItem(
+                            id = savedTv.id,
+                            name = savedTv.name,
+                            host = savedTv.host,
+                            remotePort = savedTv.remotePort,
+                            pairingPort = savedTv.pairingPort,
+                            isSaved = true,
+                            lastConnectedMs = savedTv.lastConnectedAt
+                        )
+                        _uiState.update {
+                            it.copy(
+                                activeTv = deviceItem,
+                                pairingState = PairingUiState.Idle,
+                                showDiscoveryScreen = false
+                            )
+                        }
+                        remoteClient.connect(
+                            host = savedTv.host,
+                            port = savedTv.remotePort,
+                            tvName = savedTv.name
+                        )
+                    }
+
+                    is PairingState.Error -> {
+                        if (state.canRetryPin) {
+                            _uiState.update {
+                                it.copy(
+                                    pairingState = PairingUiState.WaitingForPin(
+                                        tvName = targetName,
+                                        errorMessage = state.message
+                                    )
+                                )
+                            }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    pairingState = PairingUiState.Error(
+                                        tvName = targetName,
+                                        message = state.message
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeRemoteState() {
+        viewModelScope.launch {
+            remoteClient.state.collect { remote ->
+                val mappedStatus = mapConnectionStatus(remote.status)
+                val statusMsg = when (remote.status) {
+                    ProtoConnectionStatus.RECONNECTING ->
+                        if (remote.reconnectAttempt > 0) {
+                            "Reconnecting (attempt ${remote.reconnectAttempt})…"
+                        } else {
+                            "Reconnecting…"
+                        }
+
+                    ProtoConnectionStatus.ERROR -> remote.errorMessage
+                    else -> remote.errorMessage
+                }
+
+                _uiState.update { current ->
+                    current.copy(
+                        connectionStatus = mappedStatus,
+                        statusMessage = statusMsg,
+                        isTvPoweredOn = remote.isPoweredOn,
+                        currentAppPackage = remote.currentAppLabel?.takeIf { it.isNotBlank() }
+                            ?: remote.currentApp,
+                        volume = VolumeUiState(
+                            level = remote.volumeLevel,
+                            max = remote.volumeMax,
+                            muted = remote.isMuted,
+                            available = remote.volumeMax > 0
+                        ),
+                        imeFieldText = remote.imeText,
+                        imeRequested = remote.imeVisible
+                    )
+                }
+
+                // If TV rejected our cert (e.g. after TV reset), automatically launch pairing once
+                if (remote.status == ProtoConnectionStatus.NEEDS_PAIRING) {
+                    val active = _uiState.value.activeTv
+                    if (active != null && autoPairingTriggeredForHost != active.host) {
+                        autoPairingTriggeredForHost = active.host
+                        startPairing(active)
+                    }
+                } else if (remote.status == ProtoConnectionStatus.CONNECTED) {
+                    autoPairingTriggeredForHost = null
+                }
+            }
+        }
+    }
+
+    private fun autoConnectLastTv() {
+        viewModelScope.launch {
+            val lastTv = repository.lastConnectedTv.first()
+            if (lastTv != null) {
+                val item = TvDeviceItem(
+                    id = lastTv.id,
+                    name = lastTv.name,
+                    host = lastTv.host,
+                    remotePort = lastTv.remotePort,
+                    pairingPort = lastTv.pairingPort,
+                    isSaved = true,
+                    lastConnectedMs = lastTv.lastConnectedAt
+                )
+                _uiState.update {
+                    it.copy(
+                        activeTv = item,
+                        showDiscoveryScreen = false
+                    )
+                }
+                remoteClient.connect(lastTv.host, lastTv.remotePort, lastTv.name)
+            } else {
+                _uiState.update { it.copy(showDiscoveryScreen = true) }
+                discoveryManager.startDiscovery()
+            }
+        }
+    }
+
+    // --- Lifecycle Hooks ---
+
+    fun onAppForeground() {
+        backgroundDisconnectJob?.cancel()
+        backgroundDisconnectJob = null
+
+        val state = _uiState.value
+        if (state.showDiscoveryScreen) {
+            discoveryManager.startDiscovery()
+        } else {
+            val active = state.activeTv
+            if (active != null &&
+                state.connectionStatus != ConnectionStatus.CONNECTED &&
+                state.connectionStatus != ConnectionStatus.CONNECTING
+            ) {
+                remoteClient.connect(active.host, active.remotePort, active.name)
+            }
+        }
+    }
+
+    fun onAppBackground() {
+        discoveryManager.stopDiscovery()
+        backgroundDisconnectJob?.cancel()
+        backgroundDisconnectJob = viewModelScope.launch {
+            delay(15_000L)
+            remoteClient.disconnect()
+        }
+    }
+
+    // --- Hardware Volume Interception ---
+
+    fun shouldInterceptHardwareVolume(): Boolean {
+        val state = _uiState.value
+        return state.settings.hardwareVolumeEnabled &&
+            !state.showDiscoveryScreen &&
+            state.connectionStatus == ConnectionStatus.CONNECTED
+    }
+
+    // --- Discovery & Device Selection ---
+
+    fun openDevicePicker() {
+        _uiState.update { it.copy(showDiscoveryScreen = true) }
+        discoveryManager.startDiscovery()
+    }
+
+    fun closeDevicePicker() {
+        if (_uiState.value.activeTv != null) {
+            discoveryManager.stopDiscovery()
+            _uiState.update { it.copy(showDiscoveryScreen = false) }
+        }
+    }
+
+    fun refreshDiscovery() {
+        discoveryManager.stopDiscovery()
+        discoveryManager.startDiscovery()
+    }
+
+    fun selectSavedTv(tv: TvDeviceItem) {
+        discoveryManager.stopDiscovery()
+        autoPairingTriggeredForHost = null
+        _uiState.update {
+            it.copy(
+                activeTv = tv,
+                showDiscoveryScreen = false
+            )
+        }
+        viewModelScope.launch {
+            repository.markLastConnected(tv.id)
+        }
+        remoteClient.connect(tv.host, tv.remotePort, tv.name)
+    }
+
+    fun selectDiscoveredTv(tv: TvDeviceItem) {
+        startPairing(tv)
+    }
+
+    fun connectManualIp(name: String, host: String, remotePort: Int, pairingPort: Int) {
+        val existing = _uiState.value.savedTvs.firstOrNull { it.host == host }
+        if (existing != null) {
+            selectSavedTv(existing)
+        } else {
+            val manualDevice = TvDeviceItem(
+                id = "$host:$remotePort",
+                name = name,
+                host = host,
+                remotePort = remotePort,
+                pairingPort = pairingPort
+            )
+            startPairing(manualDevice)
+        }
+    }
+
+    fun forgetSavedTv(tv: TvDeviceItem) {
+        viewModelScope.launch {
+            repository.removeTv(tv.id)
+            if (_uiState.value.activeTv?.id == tv.id) {
+                remoteClient.disconnect()
+                _uiState.update { it.copy(activeTv = null) }
+            }
+        }
+    }
+
+    // --- Pairing ---
+
+    private fun startPairing(tv: TvDeviceItem) {
+        pendingPairingTarget = tv
+        remoteClient.disconnect()
+        pairingClient.startPairing(
+            host = tv.host,
+            port = tv.pairingPort,
+            tvName = tv.name
+        )
+    }
+
+    fun submitPairingPin(pinHex: String) {
+        pairingClient.submitPin(pinHex)
+    }
+
+    fun retryPairing() {
+        val target = pendingPairingTarget ?: _uiState.value.activeTv ?: return
+        startPairing(target)
+    }
+
+    fun cancelPairing() {
+        pairingClient.cancel()
+        pendingPairingTarget = null
+        _uiState.update { it.copy(pairingState = PairingUiState.Idle) }
+    }
+
+    // --- Remote Control Actions ---
+
+    fun setMode(mode: RemoteControlMode) {
+        _uiState.update { it.copy(mode = mode) }
+    }
+
+    fun reconnectNow() {
+        val active = _uiState.value.activeTv
+        if (active != null) {
+            remoteClient.connect(active.host, active.remotePort, active.name)
+        } else {
+            openDevicePicker()
+        }
+    }
+
+    fun sendKeyShort(action: RemoteKeyAction) {
+        remoteClient.sendKey(action.toProtocolKeyCode(), RemoteDirection.SHORT)
+    }
+
+    fun sendKeyLongStart(action: RemoteKeyAction) {
+        remoteClient.sendLongPressStart(action.toProtocolKeyCode())
+    }
+
+    fun sendKeyLongEnd(action: RemoteKeyAction) {
+        remoteClient.sendLongPressEnd(action.toProtocolKeyCode())
+    }
+
+    fun onPowerTap() {
+        val state = _uiState.value
+        if (state.connectionStatus == ConnectionStatus.CONNECTED) {
+            remoteClient.sendKey(RemoteKeyCode.KEYCODE_POWER, RemoteDirection.SHORT)
+        } else if (state.settings.irFallbackEnabled && irBlaster.hasIrEmitter) {
+            irBlaster.transmitPower()
+        } else {
+            reconnectNow()
+        }
+    }
+
+    fun onPowerLongStart() {
+        val state = _uiState.value
+        if (state.connectionStatus == ConnectionStatus.CONNECTED) {
+            remoteClient.sendLongPressStart(RemoteKeyCode.KEYCODE_POWER)
+        } else if (irBlaster.hasIrEmitter) {
+            irBlaster.transmitPower()
+        }
+    }
+
+    fun onPowerLongEnd() {
+        if (_uiState.value.connectionStatus == ConnectionStatus.CONNECTED) {
+            remoteClient.sendLongPressEnd(RemoteKeyCode.KEYCODE_POWER)
+        }
+    }
+
+    fun triggerIrPower() {
+        if (irBlaster.hasIrEmitter) {
+            irBlaster.transmitPower()
+        }
+    }
+
+    fun sendText(text: String) {
+        if (text.isEmpty()) {
+            remoteClient.clearText()
+        } else {
+            remoteClient.sendText(text)
+        }
+    }
+
+    fun launchApp(app: QuickLaunchApp) {
+        when {
+            app.keyAction != null -> sendKeyShort(app.keyAction)
+            !app.appLink.isNullOrBlank() -> remoteClient.launchApp(app.appLink)
+        }
+    }
+
+    // --- Settings ---
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setHapticsEnabled(enabled) }
+    }
+
+    fun setHardwareVolumeEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setHardwareVolumeEnabled(enabled) }
+    }
+
+    fun setPreferTouchpad(prefer: Boolean) {
+        _uiState.update {
+            it.copy(mode = if (prefer) RemoteControlMode.TOUCHPAD else RemoteControlMode.DPAD)
+        }
+        viewModelScope.launch { repository.setPreferTouchpad(prefer) }
+    }
+
+    fun setIrFallbackEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setIrFallbackEnabled(enabled) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        backgroundDisconnectJob?.cancel()
+        discoveryManager.stopDiscovery()
+        pairingClient.close()
+        remoteClient.close()
+    }
+
+    private fun mapConnectionStatus(status: ProtoConnectionStatus): ConnectionStatus {
+        return when (status) {
+            ProtoConnectionStatus.DISCONNECTED -> ConnectionStatus.DISCONNECTED
+            ProtoConnectionStatus.CONNECTING -> ConnectionStatus.CONNECTING
+            ProtoConnectionStatus.CONNECTED -> ConnectionStatus.CONNECTED
+            ProtoConnectionStatus.RECONNECTING -> ConnectionStatus.RECONNECTING
+            ProtoConnectionStatus.NEEDS_PAIRING -> ConnectionStatus.NEEDS_PAIRING
+            ProtoConnectionStatus.ERROR -> ConnectionStatus.ERROR
+        }
+    }
+
+    private fun RemoteKeyAction.toProtocolKeyCode(): RemoteKeyCode {
+        return when (this) {
+            RemoteKeyAction.HOME -> RemoteKeyCode.KEYCODE_HOME
+            RemoteKeyAction.BACK -> RemoteKeyCode.KEYCODE_BACK
+            RemoteKeyAction.DIGIT_0 -> RemoteKeyCode.KEYCODE_0
+            RemoteKeyAction.DIGIT_1 -> RemoteKeyCode.KEYCODE_1
+            RemoteKeyAction.DIGIT_2 -> RemoteKeyCode.KEYCODE_2
+            RemoteKeyAction.DIGIT_3 -> RemoteKeyCode.KEYCODE_3
+            RemoteKeyAction.DIGIT_4 -> RemoteKeyCode.KEYCODE_4
+            RemoteKeyAction.DIGIT_5 -> RemoteKeyCode.KEYCODE_5
+            RemoteKeyAction.DIGIT_6 -> RemoteKeyCode.KEYCODE_6
+            RemoteKeyAction.DIGIT_7 -> RemoteKeyCode.KEYCODE_7
+            RemoteKeyAction.DIGIT_8 -> RemoteKeyCode.KEYCODE_8
+            RemoteKeyAction.DIGIT_9 -> RemoteKeyCode.KEYCODE_9
+            RemoteKeyAction.DPAD_UP -> RemoteKeyCode.KEYCODE_DPAD_UP
+            RemoteKeyAction.DPAD_DOWN -> RemoteKeyCode.KEYCODE_DPAD_DOWN
+            RemoteKeyAction.DPAD_LEFT -> RemoteKeyCode.KEYCODE_DPAD_LEFT
+            RemoteKeyAction.DPAD_RIGHT -> RemoteKeyCode.KEYCODE_DPAD_RIGHT
+            RemoteKeyAction.DPAD_CENTER -> RemoteKeyCode.KEYCODE_DPAD_CENTER
+            RemoteKeyAction.VOLUME_UP -> RemoteKeyCode.KEYCODE_VOLUME_UP
+            RemoteKeyAction.VOLUME_DOWN -> RemoteKeyCode.KEYCODE_VOLUME_DOWN
+            RemoteKeyAction.POWER -> RemoteKeyCode.KEYCODE_POWER
+            RemoteKeyAction.ENTER -> RemoteKeyCode.KEYCODE_ENTER
+            RemoteKeyAction.DEL -> RemoteKeyCode.KEYCODE_DEL
+            RemoteKeyAction.MENU -> RemoteKeyCode.KEYCODE_MENU
+            RemoteKeyAction.SEARCH -> RemoteKeyCode.KEYCODE_SEARCH
+            RemoteKeyAction.MEDIA_PLAY_PAUSE -> RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE
+            RemoteKeyAction.MEDIA_REWIND -> RemoteKeyCode.KEYCODE_MEDIA_REWIND
+            RemoteKeyAction.MEDIA_FAST_FORWARD -> RemoteKeyCode.KEYCODE_MEDIA_FAST_FORWARD
+            RemoteKeyAction.VOLUME_MUTE -> RemoteKeyCode.KEYCODE_VOLUME_MUTE
+            RemoteKeyAction.INFO -> RemoteKeyCode.KEYCODE_INFO
+            RemoteKeyAction.CHANNEL_UP -> RemoteKeyCode.KEYCODE_CHANNEL_UP
+            RemoteKeyAction.CHANNEL_DOWN -> RemoteKeyCode.KEYCODE_CHANNEL_DOWN
+            RemoteKeyAction.GUIDE -> RemoteKeyCode.KEYCODE_GUIDE
+            RemoteKeyAction.CAPTIONS -> RemoteKeyCode.KEYCODE_CAPTIONS
+            RemoteKeyAction.SETTINGS -> RemoteKeyCode.KEYCODE_SETTINGS
+            RemoteKeyAction.TV_INPUT -> RemoteKeyCode.KEYCODE_TV_INPUT
+            RemoteKeyAction.ASSIST -> RemoteKeyCode.KEYCODE_ASSIST
+        }
+    }
+}

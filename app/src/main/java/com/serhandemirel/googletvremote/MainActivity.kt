@@ -1,24 +1,31 @@
 package com.serhandemirel.googletvremote
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.serhandemirel.googletvremote.ui.RemoteViewModel
+import com.serhandemirel.googletvremote.ui.discovery.DiscoveryScreen
+import com.serhandemirel.googletvremote.ui.model.RemoteKeyAction
+import com.serhandemirel.googletvremote.ui.pairing.PairingDialog
+import com.serhandemirel.googletvremote.ui.remote.RemoteScreen
 import com.serhandemirel.googletvremote.ui.theme.GoogleTvRemoteTheme
+import com.serhandemirel.googletvremote.ui.theme.OledBlack
 
 class MainActivity : ComponentActivity() {
+
+    private val viewModel: RemoteViewModel by viewModels()
+
+    private var activeHardwareVolumeLongKey: RemoteKeyAction? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -27,36 +34,107 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             GoogleTvRemoteTheme {
-                Scaffold(
+                val uiState by viewModel.uiState.collectAsState()
+
+                Surface(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = MaterialTheme.colorScheme.background
-                ) { innerPadding ->
-                    PlaceholderScreen(modifier = Modifier.padding(innerPadding))
+                    color = OledBlack
+                ) {
+                    if (uiState.showDiscoveryScreen) {
+                        DiscoveryScreen(
+                            savedTvs = uiState.savedTvs,
+                            discoveredTvs = uiState.discoveredTvs,
+                            activeTvId = uiState.activeTv?.id,
+                            connectionStatus = uiState.connectionStatus,
+                            isDiscovering = uiState.isDiscovering,
+                            hapticsEnabled = uiState.settings.hapticsEnabled,
+                            canNavigateBack = uiState.activeTv != null,
+                            onBack = viewModel::closeDevicePicker,
+                            onRefreshDiscovery = viewModel::refreshDiscovery,
+                            onSelectSavedTv = viewModel::selectSavedTv,
+                            onSelectDiscoveredTv = viewModel::selectDiscoveredTv,
+                            onForgetSavedTv = viewModel::forgetSavedTv,
+                            onConnectManualIp = viewModel::connectManualIp
+                        )
+                    } else {
+                        RemoteScreen(
+                            uiState = uiState,
+                            onModeChange = viewModel::setMode,
+                            onKeyShort = viewModel::sendKeyShort,
+                            onKeyLongStart = viewModel::sendKeyLongStart,
+                            onKeyLongEnd = viewModel::sendKeyLongEnd,
+                            onPowerTap = viewModel::onPowerTap,
+                            onPowerLongStart = viewModel::onPowerLongStart,
+                            onPowerLongEnd = viewModel::onPowerLongEnd,
+                            onSendText = viewModel::sendText,
+                            onLaunchApp = viewModel::launchApp,
+                            onOpenDevicePicker = viewModel::openDevicePicker,
+                            onReconnect = viewModel::reconnectNow,
+                            onToggleHaptics = viewModel::setHapticsEnabled,
+                            onToggleHardwareVolume = viewModel::setHardwareVolumeEnabled,
+                            onTogglePreferTouchpad = viewModel::setPreferTouchpad,
+                            onToggleIrFallback = viewModel::setIrFallbackEnabled,
+                            onTriggerIrPower = viewModel::triggerIrPower
+                        )
+                    }
+
+                    PairingDialog(
+                        pairingState = uiState.pairingState,
+                        hapticsEnabled = uiState.settings.hapticsEnabled,
+                        onSubmitPin = viewModel::submitPairingPin,
+                        onRetry = viewModel::retryPairing,
+                        onCancel = viewModel::cancelPairing
+                    )
                 }
             }
         }
     }
-}
 
-@Composable
-private fun PlaceholderScreen(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = "Google TV Remote",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-            text = "Ready for discovery & pairing",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp)
-        )
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        releaseHardwareVolumeLongPress()
+        viewModel.onAppBackground()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val action = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> RemoteKeyAction.VOLUME_UP
+            KeyEvent.KEYCODE_VOLUME_DOWN -> RemoteKeyAction.VOLUME_DOWN
+            else -> null
+        }
+
+        if (action != null && viewModel.shouldInterceptHardwareVolume()) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    when (event.repeatCount) {
+                        0 -> viewModel.sendKeyShort(action)
+                        1 -> {
+                            activeHardwareVolumeLongKey = action
+                            viewModel.sendKeyLongStart(action)
+                        }
+                    }
+                }
+
+                KeyEvent.ACTION_UP -> {
+                    if (activeHardwareVolumeLongKey == action) {
+                        activeHardwareVolumeLongKey = null
+                        viewModel.sendKeyLongEnd(action)
+                    }
+                }
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun releaseHardwareVolumeLongPress() {
+        val held = activeHardwareVolumeLongKey ?: return
+        activeHardwareVolumeLongKey = null
+        viewModel.sendKeyLongEnd(held)
     }
 }
