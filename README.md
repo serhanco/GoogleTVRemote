@@ -2,6 +2,13 @@
 
 A native Android remote control app for **Google TV** and **Android TV** built with **Kotlin**, **Jetpack Compose**, and **Material 3**, implementing **Android TV Remote Protocol v2** from scratch with zero third-party protobuf codegen dependencies.
 
+## Download APK
+
+- **Latest Release:** [GitHub Releases](https://github.com/serhanco/GoogleTVRemote/releases/latest)
+- **Direct APK Download:** [GoogleTVRemote-v1.0.0.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.0.0.apk)
+
+Download the APK directly on your Android phone (Android 8.0+) and install it, or install via ADB (see [Build & Install](#build--install)).
+
 ## Features
 
 - **Auto-Discovery & Manual IP**: Finds nearby TVs on your Wi-Fi network via mDNS (`_androidtvremote2._tcp.`) using `NsdManager` (API 34+ `ServiceInfoCallback` + legacy fallback with `MulticastLock`), plus manual IP/port connection.
