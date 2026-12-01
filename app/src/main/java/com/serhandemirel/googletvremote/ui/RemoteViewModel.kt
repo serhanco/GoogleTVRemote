@@ -8,18 +8,22 @@ import com.serhandemirel.googletvremote.data.TvRepository
 import com.serhandemirel.googletvremote.discovery.TvDiscoveryManager
 import com.serhandemirel.googletvremote.protocol.CertificateManager
 import com.serhandemirel.googletvremote.protocol.IrBlasterHelper
+import com.serhandemirel.googletvremote.protocol.IrTvPreset
 import com.serhandemirel.googletvremote.protocol.PairingClient
 import com.serhandemirel.googletvremote.protocol.PairingState
 import com.serhandemirel.googletvremote.protocol.RemoteClient
 import com.serhandemirel.googletvremote.protocol.RemoteDirection
 import com.serhandemirel.googletvremote.protocol.RemoteKeyCode
+import com.serhandemirel.googletvremote.service.SleepTimerManager
 import com.serhandemirel.googletvremote.ui.model.ConnectionStatus
+import com.serhandemirel.googletvremote.ui.model.IrPresetUiItem
 import com.serhandemirel.googletvremote.ui.model.PairingUiState
 import com.serhandemirel.googletvremote.ui.model.QuickLaunchApp
 import com.serhandemirel.googletvremote.ui.model.RemoteControlMode
 import com.serhandemirel.googletvremote.ui.model.RemoteKeyAction
 import com.serhandemirel.googletvremote.ui.model.RemoteSettingsState
 import com.serhandemirel.googletvremote.ui.model.RemoteUiState
+import com.serhandemirel.googletvremote.ui.model.SleepTimerUiState
 import com.serhandemirel.googletvremote.ui.model.TvDeviceItem
 import com.serhandemirel.googletvremote.ui.model.VolumeUiState
 import kotlinx.coroutines.Job
@@ -40,6 +44,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private val pairingClient = PairingClient(certificateManager)
     private val remoteClient = RemoteClient(certificateManager)
     private val irBlaster = IrBlasterHelper(application)
+    private val sleepTimerManager = SleepTimerManager()
 
     private val _uiState = MutableStateFlow(
         RemoteUiState(
@@ -52,6 +57,7 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     private var backgroundDisconnectJob: Job? = null
     private var hasInitializedModeFromPrefs = false
     private var autoPairingTriggeredForHost: String? = null
+    private var savedIrPresetName: String? = null
 
     init {
         observePreferences()
@@ -59,12 +65,14 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         observeDiscovery()
         observePairingState()
         observeRemoteState()
+        observeSleepTimer()
         autoConnectLastTv()
     }
 
     private fun observePreferences() {
         viewModelScope.launch {
             repository.userPreferences.collect { prefs ->
+                savedIrPresetName = prefs.selectedIrPresetName
                 _uiState.update { current ->
                     val nextMode = if (!hasInitializedModeFromPrefs) {
                         hasInitializedModeFromPrefs = true
@@ -72,14 +80,35 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         current.mode
                     }
+                    val baseSettings = RemoteSettingsState(
+                        hapticsEnabled = prefs.hapticsEnabled,
+                        hardwareVolumeEnabled = prefs.hardwareVolumeEnabled,
+                        preferTouchpad = prefs.preferTouchpad,
+                        irFallbackEnabled = prefs.irFallbackEnabled,
+                        hasIrBlaster = irBlaster.hasIrEmitter
+                    )
                     current.copy(
                         mode = nextMode,
-                        settings = RemoteSettingsState(
-                            hapticsEnabled = prefs.hapticsEnabled,
-                            hardwareVolumeEnabled = prefs.hardwareVolumeEnabled,
-                            preferTouchpad = prefs.preferTouchpad,
-                            irFallbackEnabled = prefs.irFallbackEnabled,
-                            hasIrBlaster = irBlaster.hasIrEmitter
+                        settings = applyIrCompatibility(
+                            tvName = current.activeTv?.name,
+                            preferredPresetName = prefs.selectedIrPresetName,
+                            base = baseSettings
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeSleepTimer() {
+        viewModelScope.launch {
+            sleepTimerManager.state.collect { timer ->
+                _uiState.update { current ->
+                    current.copy(
+                        sleepTimer = SleepTimerUiState(
+                            isActive = timer.isActive,
+                            remainingSeconds = timer.remainingSeconds,
+                            totalMinutes = timer.totalMinutes
                         )
                     )
                 }
@@ -193,6 +222,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                         _uiState.update {
                             it.copy(
                                 activeTv = deviceItem,
+                                settings = applyIrCompatibility(
+                                    tvName = deviceItem.name,
+                                    preferredPresetName = savedIrPresetName,
+                                    base = it.settings
+                                ),
                                 pairingState = PairingUiState.Idle,
                                 showDiscoveryScreen = false
                             )
@@ -294,6 +328,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         activeTv = item,
+                        settings = applyIrCompatibility(
+                            tvName = item.name,
+                            preferredPresetName = savedIrPresetName,
+                            base = it.settings
+                        ),
                         showDiscoveryScreen = false
                     )
                 }
@@ -368,6 +407,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 activeTv = tv,
+                settings = applyIrCompatibility(
+                    tvName = tv.name,
+                    preferredPresetName = savedIrPresetName,
+                    base = it.settings
+                ),
                 showDiscoveryScreen = false
             )
         }
@@ -402,7 +446,16 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
             repository.removeTv(tv.id)
             if (_uiState.value.activeTv?.id == tv.id) {
                 remoteClient.disconnect()
-                _uiState.update { it.copy(activeTv = null) }
+                _uiState.update {
+                    it.copy(
+                        activeTv = null,
+                        settings = applyIrCompatibility(
+                            tvName = null,
+                            preferredPresetName = savedIrPresetName,
+                            base = it.settings
+                        )
+                    )
+                }
             }
         }
     }
@@ -465,8 +518,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         if (state.connectionStatus == ConnectionStatus.CONNECTED) {
             remoteClient.sendKey(RemoteKeyCode.KEYCODE_POWER, RemoteDirection.SHORT)
-        } else if (state.settings.irFallbackEnabled && irBlaster.hasIrEmitter) {
-            irBlaster.transmitPower()
+        } else if (state.settings.irFallbackEnabled && state.settings.isIrCompatibleTv) {
+            triggerIrPower()
         } else {
             reconnectNow()
         }
@@ -476,8 +529,8 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         if (state.connectionStatus == ConnectionStatus.CONNECTED) {
             remoteClient.sendLongPressStart(RemoteKeyCode.KEYCODE_POWER)
-        } else if (irBlaster.hasIrEmitter) {
-            irBlaster.transmitPower()
+        } else if (state.settings.isIrCompatibleTv) {
+            triggerIrPower()
         }
     }
 
@@ -488,9 +541,9 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun triggerIrPower() {
-        if (irBlaster.hasIrEmitter) {
-            irBlaster.transmitPower()
-        }
+        if (!irBlaster.hasIrEmitter) return
+        val preset = resolvedIrPreset() ?: return
+        irBlaster.transmitPower(preset)
     }
 
     fun sendText(text: String) {
@@ -499,6 +552,39 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             remoteClient.sendText(text)
         }
+    }
+
+    fun sendVoiceSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            if (_uiState.value.imeRequested) {
+                remoteClient.sendText(trimmed)
+                delay(150L)
+                remoteClient.sendKey(RemoteKeyCode.KEYCODE_ENTER, RemoteDirection.SHORT)
+            } else {
+                remoteClient.sendKey(RemoteKeyCode.KEYCODE_SEARCH, RemoteDirection.SHORT)
+                delay(450L)
+                remoteClient.sendText(trimmed)
+                delay(200L)
+                remoteClient.sendKey(RemoteKeyCode.KEYCODE_ENTER, RemoteDirection.SHORT)
+            }
+        }
+    }
+
+    fun startSleepTimer(minutes: Int) {
+        sleepTimerManager.start(minutes) {
+            val state = _uiState.value
+            if (state.connectionStatus == ConnectionStatus.CONNECTED) {
+                remoteClient.sendKey(RemoteKeyCode.KEYCODE_SLEEP, RemoteDirection.SHORT)
+            } else if (state.settings.irFallbackEnabled && state.settings.isIrCompatibleTv) {
+                triggerIrPower()
+            }
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerManager.cancel()
     }
 
     fun launchApp(app: QuickLaunchApp) {
@@ -529,12 +615,46 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { repository.setIrFallbackEnabled(enabled) }
     }
 
+    fun setSelectedIrPreset(presetName: String) {
+        savedIrPresetName = presetName
+        _uiState.update { current ->
+            current.copy(
+                settings = current.settings.copy(selectedIrPresetName = presetName)
+            )
+        }
+        viewModelScope.launch { repository.setSelectedIrPreset(presetName) }
+    }
+
     override fun onCleared() {
         super.onCleared()
         backgroundDisconnectJob?.cancel()
+        sleepTimerManager.close()
         discoveryManager.stopDiscovery()
         pairingClient.close()
         remoteClient.close()
+    }
+
+    private fun applyIrCompatibility(
+        tvName: String?,
+        preferredPresetName: String?,
+        base: RemoteSettingsState
+    ): RemoteSettingsState {
+        val matching = IrBlasterHelper.matchingPresetsForTv(tvName)
+        val compatible = matching.isNotEmpty()
+        val resolvedSelected = matching.firstOrNull { it.name == preferredPresetName }?.name
+            ?: IrBlasterHelper.defaultPresetForTv(tvName)?.name
+        return base.copy(
+            hasIrBlaster = irBlaster.hasIrEmitter,
+            isIrCompatibleTv = compatible,
+            matchingIrPresets = matching.map { IrPresetUiItem(it.name, it.displayName) },
+            selectedIrPresetName = resolvedSelected
+        )
+    }
+
+    private fun resolvedIrPreset(): IrTvPreset? {
+        val selectedName = _uiState.value.settings.selectedIrPresetName
+        return IrBlasterHelper.presetByName(selectedName)
+            ?: IrBlasterHelper.defaultPresetForTv(_uiState.value.activeTv?.name)
     }
 
     private fun mapConnectionStatus(status: ProtoConnectionStatus): ConnectionStatus {

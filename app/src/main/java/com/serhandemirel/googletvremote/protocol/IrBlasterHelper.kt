@@ -2,6 +2,7 @@ package com.serhandemirel.googletvremote.protocol
 
 import android.content.Context
 import android.hardware.ConsumerIrManager
+import java.util.Locale
 
 /**
  * Common 38 kHz NEC TV power IR presets (useful on IR-equipped phones like Poco X6 Pro
@@ -69,7 +70,68 @@ class IrBlasterHelper(context: Context) {
         }
     }
 
+    fun matchingPresetsForTv(tvName: String?): List<IrTvPreset> =
+        Companion.matchingPresetsForTv(tvName)
+
+    fun isCompatibleTv(tvName: String?): Boolean =
+        Companion.isCompatibleTv(tvName)
+
+    fun defaultPresetForTv(tvName: String?): IrTvPreset? =
+        Companion.defaultPresetForTv(tvName)
+
     companion object {
+        private val VESTEL_DIJITSU_KEYWORDS = listOf(
+            "dijitsu",
+            "vestel",
+            "regal",
+            "toshiba",
+            "telefunken",
+            "hi-level",
+            "sunny"
+        )
+        private val TCL_HISENSE_KEYWORDS = listOf(
+            "tcl",
+            "hisense",
+            "thomson"
+        )
+        private val LG_WORD_REGEX = Regex("\\blg\\b")
+
+        /**
+         * Returns compatible [IrTvPreset] profiles for the given [tvName] (case-insensitive),
+         * or an empty list if the TV brand is unknown / not matched.
+         */
+        fun matchingPresetsForTv(tvName: String?): List<IrTvPreset> {
+            val normalized = tvName?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+                ?: return emptyList()
+
+            if (VESTEL_DIJITSU_KEYWORDS.any { normalized.contains(it) }) {
+                return listOf(IrTvPreset.VESTEL_DIJITSU, IrTvPreset.GENERIC_GOOGLE_TV)
+            }
+            if (normalized.contains("webos") || LG_WORD_REGEX.containsMatchIn(normalized)) {
+                return listOf(IrTvPreset.LG_NEC)
+            }
+            if (TCL_HISENSE_KEYWORDS.any { normalized.contains(it) }) {
+                return listOf(IrTvPreset.TCL_HISENSE)
+            }
+            return emptyList()
+        }
+
+        /**
+         * Returns `true` if [tvName] matches a supported IR blaster brand profile.
+         */
+        fun isCompatibleTv(tvName: String?): Boolean = matchingPresetsForTv(tvName).isNotEmpty()
+
+        /**
+         * Returns the primary recommended [IrTvPreset] for [tvName], or `null` if incompatible.
+         */
+        fun defaultPresetForTv(tvName: String?): IrTvPreset? = matchingPresetsForTv(tvName).firstOrNull()
+
+        /**
+         * Resolves a persisted [IrTvPreset] enum name back to an [IrTvPreset], or `null`.
+         */
+        fun presetByName(name: String?): IrTvPreset? =
+            name?.let { target -> IrTvPreset.entries.firstOrNull { it.name == target } }
+
         /**
          * Encodes a standard 32-bit NEC IR frame (address + command) into alternating
          * mark/space durations in microseconds.

@@ -67,13 +67,17 @@ class MainActivity : ComponentActivity() {
                             onPowerLongStart = viewModel::onPowerLongStart,
                             onPowerLongEnd = viewModel::onPowerLongEnd,
                             onSendText = viewModel::sendText,
+                            onVoiceSearch = viewModel::sendVoiceSearch,
                             onLaunchApp = viewModel::launchApp,
                             onOpenDevicePicker = viewModel::openDevicePicker,
                             onReconnect = viewModel::reconnectNow,
+                            onStartSleepTimer = viewModel::startSleepTimer,
+                            onCancelSleepTimer = viewModel::cancelSleepTimer,
                             onToggleHaptics = viewModel::setHapticsEnabled,
                             onToggleHardwareVolume = viewModel::setHardwareVolumeEnabled,
                             onTogglePreferTouchpad = viewModel::setPreferTouchpad,
                             onToggleIrFallback = viewModel::setIrFallbackEnabled,
+                            onSelectIrPreset = viewModel::setSelectedIrPreset,
                             onTriggerIrPower = viewModel::triggerIrPower
                         )
                     }

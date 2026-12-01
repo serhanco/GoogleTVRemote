@@ -5,7 +5,7 @@ A native Android remote control app for **Google TV** and **Android TV** built w
 ## Download APK
 
 - **Latest Release:** [GitHub Releases](https://github.com/serhanco/GoogleTVRemote/releases/latest)
-- **Direct APK Download:** [GoogleTVRemote-v1.0.0.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.0.0.apk)
+- **Direct APK Download (v1.1.0):** [GoogleTVRemote-v1.1.0.apk](https://github.com/serhanco/GoogleTVRemote/releases/latest/download/GoogleTVRemote-v1.1.0.apk)
 
 Download the APK directly on your Android phone (Android 8.0+) and install it, or install via ADB (see [Build & Install](#build--install)).
 
@@ -20,6 +20,10 @@ Download the APK directly on your Android phone (Android 8.0+) and install it, o
   - Zero-scroll pure-black Material 3 layout with **D-Pad** and **Touchpad** gesture mode toggle (swipe navigation, tap OK, hold OK, 2-finger tap / left-edge swipe Back).
   - Full press-and-hold support (`SHORT`, `START_LONG`, `END_LONG`) on D-Pad, OK, Home, Power, Volume, Channel, and Media controls.
   - Live TV volume indicator, mute state, power state, and active app status pill.
+- **Turkish Voice Search (v1.1.0)**:
+  - Dedicated `Sesli` mic button launching Android speech recognition (`tr-TR`) to dictate search queries directly into your TV.
+- **Sleep Timer (v1.1.0)**:
+  - Preset countdowns (`15 / 30 / 45 / 60 / 90 / 120 dk`) with live top-bar countdown badge; automatically puts the TV to sleep (`KEYCODE_SLEEP` / IR fallback) when the timer expires.
 - **TV Keyboard, Numpad & Quick-Launch Apps**:
   - IME batch-edit text input sheet with Backspace, Clear, Search, and Enter keys.
   - Channel numpad (0–9, Guide, Info).
@@ -27,8 +31,9 @@ Download the APK directly on your Android phone (Android 8.0+) and install it, o
 - **Hardware & System Extras**:
   - Phone hardware volume keys control TV volume while the app is open.
   - Crisp haptic feedback.
-  - Optional IR blaster power fallback (`ConsumerIrManager`) on IR-equipped phones (e.g., Poco X6 Pro) to wake TVs from deep standby.
+  - **Compatible-TV IR Blaster Profile Selector (v1.1.0)**: Automatically shown on IR-equipped phones (e.g., Poco X6 Pro) when paired with compatible TVs (Dijitsu/Vestel/Regal/Toshiba/Telefunken/Hi-Level/Sunny, LG, TCL/Hisense), with selectable & persisted IR profiles and an instant test pulse button.
   - Android Quick Settings tile for one-tap launch.
+  - Developer & contact links in Settings.
 
 ## Architecture
 

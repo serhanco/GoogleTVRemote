@@ -86,12 +86,26 @@ data class VolumeUiState(
     val available: Boolean = false
 )
 
+data class SleepTimerUiState(
+    val isActive: Boolean = false,
+    val remainingSeconds: Long = 0L,
+    val totalMinutes: Int = 0
+)
+
+data class IrPresetUiItem(
+    val name: String,
+    val displayName: String
+)
+
 data class RemoteSettingsState(
     val hapticsEnabled: Boolean = true,
     val hardwareVolumeEnabled: Boolean = true,
     val preferTouchpad: Boolean = false,
     val irFallbackEnabled: Boolean = false,
-    val hasIrBlaster: Boolean = false
+    val hasIrBlaster: Boolean = false,
+    val isIrCompatibleTv: Boolean = false,
+    val matchingIrPresets: List<IrPresetUiItem> = emptyList(),
+    val selectedIrPresetName: String? = null
 )
 
 data class QuickLaunchApp(
@@ -198,5 +212,6 @@ data class RemoteUiState(
     val isDiscovering: Boolean = false,
     val pairingState: PairingUiState = PairingUiState.Idle,
     val settings: RemoteSettingsState = RemoteSettingsState(),
+    val sleepTimer: SleepTimerUiState = SleepTimerUiState(),
     val showDiscoveryScreen: Boolean = true
 )

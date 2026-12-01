@@ -30,7 +30,8 @@ data class UserPreferences(
     val hapticsEnabled: Boolean = true,
     val hardwareVolumeEnabled: Boolean = true,
     val preferTouchpad: Boolean = false,
-    val irFallbackEnabled: Boolean = false
+    val irFallbackEnabled: Boolean = false,
+    val selectedIrPresetName: String? = null
 )
 
 /**
@@ -61,7 +62,8 @@ class TvRepository(context: Context) {
             hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
             hardwareVolumeEnabled = prefs[KEY_HARDWARE_VOLUME_ENABLED] ?: true,
             preferTouchpad = prefs[KEY_PREFER_TOUCHPAD] ?: false,
-            irFallbackEnabled = prefs[KEY_IR_FALLBACK_ENABLED] ?: false
+            irFallbackEnabled = prefs[KEY_IR_FALLBACK_ENABLED] ?: false,
+            selectedIrPresetName = prefs[KEY_SELECTED_IR_PRESET_NAME]
         )
     }
 
@@ -142,6 +144,17 @@ class TvRepository(context: Context) {
         dataStore.edit { it[KEY_IR_FALLBACK_ENABLED] = enabled }
     }
 
+    suspend fun setSelectedIrPreset(presetName: String?) {
+        dataStore.edit { prefs ->
+            val trimmed = presetName?.trim()
+            if (trimmed.isNullOrEmpty()) {
+                prefs.remove(KEY_SELECTED_IR_PRESET_NAME)
+            } else {
+                prefs[KEY_SELECTED_IR_PRESET_NAME] = trimmed
+            }
+        }
+    }
+
     private fun encodeSavedTvs(tvs: List<SavedTv>): String {
         val arr = JSONArray()
         for (tv in tvs) {
@@ -196,5 +209,6 @@ class TvRepository(context: Context) {
         private val KEY_HARDWARE_VOLUME_ENABLED = booleanPreferencesKey("hardware_volume_enabled")
         private val KEY_PREFER_TOUCHPAD = booleanPreferencesKey("prefer_touchpad")
         private val KEY_IR_FALLBACK_ENABLED = booleanPreferencesKey("ir_fallback_enabled")
+        private val KEY_SELECTED_IR_PRESET_NAME = stringPreferencesKey("selected_ir_preset_name")
     }
 }

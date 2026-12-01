@@ -1,5 +1,12 @@
 package com.serhandemirel.googletvremote.ui.remote
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.FastForward
@@ -37,6 +45,7 @@ import androidx.compose.material.icons.rounded.Input
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -60,6 +69,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +85,7 @@ import com.serhandemirel.googletvremote.ui.model.QuickLaunchApp
 import com.serhandemirel.googletvremote.ui.model.RemoteControlMode
 import com.serhandemirel.googletvremote.ui.model.RemoteKeyAction
 import com.serhandemirel.googletvremote.ui.model.RemoteUiState
+import com.serhandemirel.googletvremote.ui.model.SleepTimerUiState
 import com.serhandemirel.googletvremote.ui.model.VolumeUiState
 import com.serhandemirel.googletvremote.ui.theme.ConnectedGreen
 import com.serhandemirel.googletvremote.ui.theme.ConnectingAmber
@@ -91,22 +103,65 @@ fun RemoteScreen(
     onPowerLongStart: () -> Unit,
     onPowerLongEnd: () -> Unit,
     onSendText: (String) -> Unit,
+    onVoiceSearch: (String) -> Unit,
     onLaunchApp: (QuickLaunchApp) -> Unit,
     onOpenDevicePicker: () -> Unit,
     onReconnect: () -> Unit,
+    onStartSleepTimer: (Int) -> Unit,
+    onCancelSleepTimer: () -> Unit,
     onToggleHaptics: (Boolean) -> Unit,
     onToggleHardwareVolume: (Boolean) -> Unit,
     onTogglePreferTouchpad: (Boolean) -> Unit,
     onToggleIrFallback: (Boolean) -> Unit,
+    onSelectIrPreset: (String) -> Unit,
     onTriggerIrPower: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val haptics = rememberRemoteHaptics(uiState.settings.hapticsEnabled)
 
     var showKeyboardSheet by rememberSaveable { mutableStateOf(false) }
     var showAppsSheet by rememberSaveable { mutableStateOf(false) }
     var showNumpadSheet by rememberSaveable { mutableStateOf(false) }
+    var showSleepTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+
+    val voiceSearchLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val query = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!query.isNullOrEmpty()) {
+                haptics.confirm()
+                onVoiceSearch(query)
+            }
+        }
+    }
+
+    val launchTurkishVoiceSearch = {
+        haptics.tap()
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "TV'de ne aramak istersiniz?")
+        }
+        try {
+            voiceSearchLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                "Sesli arama servisi bulunamadı",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     Column(
         modifier = modifier
@@ -118,15 +173,17 @@ fun RemoteScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Top Bar: Power | TV Status Pill + Device Switcher | Settings
+        // 1. Top Bar: Power | TV Status Pill | Sleep Timer | Device Switcher | Settings
         RemoteTopBar(
             tvName = uiState.activeTv?.name ?: "No TV Selected",
             connectionStatus = uiState.connectionStatus,
             subtitle = buildTopSubtitle(uiState),
+            sleepTimer = uiState.sleepTimer,
             haptics = haptics,
             onPowerTap = onPowerTap,
             onPowerLongStart = onPowerLongStart,
             onPowerLongEnd = onPowerLongEnd,
+            onOpenSleepTimer = { showSleepTimerSheet = true },
             onOpenDevicePicker = onOpenDevicePicker,
             onReconnect = onReconnect,
             onOpenSettings = { showSettingsSheet = true }
@@ -381,16 +438,23 @@ fun RemoteScreen(
             )
         }
 
-        // 6. Bottom Utility Bar: Keyboard | Apps | Numpad
+        // 6. Bottom Utility Bar: Voice | Keyboard | Apps | Numpad
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 2.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             UtilityBarButton(
+                icon = Icons.Rounded.Mic,
+                label = "Sesli",
+                highlight = false,
+                onClick = launchTurkishVoiceSearch,
+                modifier = Modifier.weight(1f)
+            )
+            UtilityBarButton(
                 icon = Icons.Rounded.Keyboard,
-                label = "Keyboard",
+                label = "Klavye",
                 highlight = uiState.imeRequested,
                 onClick = {
                     haptics.tap()
@@ -410,7 +474,7 @@ fun RemoteScreen(
             )
             UtilityBarButton(
                 icon = Icons.Rounded.Dialpad,
-                label = "Numpad",
+                label = "Tuşlar",
                 highlight = false,
                 onClick = {
                     haptics.tap()
@@ -447,6 +511,16 @@ fun RemoteScreen(
         )
     }
 
+    if (showSleepTimerSheet) {
+        SleepTimerSheet(
+            sleepTimer = uiState.sleepTimer,
+            haptics = haptics,
+            onStartTimer = onStartSleepTimer,
+            onCancelTimer = onCancelSleepTimer,
+            onDismiss = { showSleepTimerSheet = false }
+        )
+    }
+
     if (showSettingsSheet) {
         SettingsSheet(
             settings = uiState.settings,
@@ -455,6 +529,7 @@ fun RemoteScreen(
             onToggleHardwareVolume = onToggleHardwareVolume,
             onTogglePreferTouchpad = onTogglePreferTouchpad,
             onToggleIrFallback = onToggleIrFallback,
+            onSelectIrPreset = onSelectIrPreset,
             onTriggerIrPower = onTriggerIrPower,
             onOpenDevicePicker = onOpenDevicePicker,
             onDismiss = { showSettingsSheet = false }
@@ -467,10 +542,12 @@ private fun RemoteTopBar(
     tvName: String,
     connectionStatus: ConnectionStatus,
     subtitle: String?,
+    sleepTimer: SleepTimerUiState,
     haptics: RemoteHaptics,
     onPowerTap: () -> Unit,
     onPowerLongStart: () -> Unit,
     onPowerLongEnd: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onOpenDevicePicker: () -> Unit,
     onReconnect: () -> Unit,
     onOpenSettings: () -> Unit
@@ -573,13 +650,63 @@ private fun RemoteTopBar(
             }
         }
 
+        // Sleep Timer Button (shows amber countdown badge when active)
+        if (sleepTimer.isActive) {
+            Surface(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clickable {
+                        haptics.tap()
+                        onOpenSleepTimer()
+                    },
+                shape = CircleShape,
+                color = ConnectingAmber.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, ConnectingAmber.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = "Sleep Timer",
+                        tint = ConnectingAmber,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = formatCountdown(sleepTimer.remainingSeconds),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = ConnectingAmber
+                    )
+                }
+            }
+        } else {
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    onOpenSleepTimer()
+                },
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bedtime,
+                    contentDescription = "Sleep Timer",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         // Device Switcher Button
         IconButton(
             onClick = {
                 haptics.tap()
                 onOpenDevicePicker()
             },
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(38.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.SwapHoriz,
@@ -594,7 +721,7 @@ private fun RemoteTopBar(
                 haptics.tap()
                 onOpenSettings()
             },
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(38.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.Settings,
