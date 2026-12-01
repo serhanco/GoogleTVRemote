@@ -24,6 +24,8 @@ val OnPowerRed = Color(0xFF601410)
 val PowerRedContainer = Color(0xFF531B18)
 
 val ConnectedGreen = Color(0xFF81C995)
+val ConnectingAmber = Color(0xFFFDD663)
+val ConnectingAmber = Color(0xFFFDD663)
 
 val TextPrimary = Color(0xFFF1F3F4)
 val TextSecondary = Color(0xFF9AA0A6)
